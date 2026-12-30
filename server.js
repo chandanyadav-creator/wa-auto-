@@ -1,4 +1,3 @@
-
 require("dotenv").config();
 
 const express = require("express");
@@ -257,6 +256,22 @@ function getOfflineSource(templateName) {
   }
 
   return "Data Mining";
+}
+
+// =====================================================
+// TEMPLATE IGNORE FILTER
+// =====================================================
+
+function shouldIgnoreTemplate(templateName) {
+  const normalizedName = String(templateName || "")
+    .toLowerCase()
+    .trim()
+    .replace(/[\s-]+/g, "_");
+
+  return [
+    "purch",
+    "cy_data",
+  ].includes(normalizedName);
 }
 
 // =====================================================
@@ -1053,6 +1068,24 @@ async function processWebhook(body) {
     };
   }
 
+  // ===================================================
+  // IGNORE PURCH AND CY_DATA TEMPLATES
+  // ===================================================
+
+  if (shouldIgnoreTemplate(buttonInfo.templateName)) {
+    logInfo("TEMPLATE IGNORED - No HubSpot processing", {
+      templateName: buttonInfo.templateName,
+      phone: maskPhone(buttonInfo.phone),
+      button: buttonInfo.buttonText,
+    });
+
+    return {
+      ignored: true,
+      reason: "Excluded template",
+      templateName: buttonInfo.templateName,
+    };
+  }
+
   // Ignore STOP requests
   if (
     buttonInfo.buttonText.toLowerCase().trim() === "stop"
@@ -1133,7 +1166,7 @@ async function processWebhook(body) {
       logError("MSG91 template fetch failed", error);
     }
 
-    // 5. Resolve image URL from webhook/template response
+    // 5. Resolve image URL
     const imageURL = extractImageURL(data, template);
 
     logInfo("Image detection result", {
@@ -1142,7 +1175,7 @@ async function processWebhook(body) {
       headerFormat: template?.headerFormat || "",
     });
 
-    // 6. Create only one HubSpot Note
+    // 6. Create HubSpot Note
     const note = await createHubSpotNote(
       contact.id,
       buttonInfo,
@@ -1166,12 +1199,14 @@ async function processWebhook(body) {
       noteId: note.id,
       imageFound: Boolean(imageURL),
     };
+
   } catch (error) {
     markEvent(eventKey, "failed");
 
     logError("Webhook processing failed", error);
 
     throw error;
+
   } finally {
     processingEvents.delete(eventKey);
   }
@@ -1195,6 +1230,7 @@ app.post("/webhook/msg91", async (req, res) => {
       status: "success",
       result,
     });
+
   } catch (error) {
     logError("Webhook route error", error);
 
@@ -1225,5 +1261,6 @@ app.listen(PORT, () => {
   console.log("WEBHOOK: /webhook/msg91");
   console.log("HUBSPOT TOKEN:", HUBSPOT_TOKEN ? "Loaded" : "MISSING");
   console.log("MSG91 AUTHKEY:", MSG91_AUTHKEY ? "Loaded" : "MISSING");
+  console.log("IGNORED TEMPLATES: PURCH, CY_DATA");
   console.log("-------------------------------------------");
 });
